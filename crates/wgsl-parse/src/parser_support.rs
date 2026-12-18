@@ -347,15 +347,25 @@ pub(crate) fn parse_attribute(
         #[cfg(feature = "generics")]
         "type" => parse_attr_type(args).map(Attribute::Type),
         #[cfg(feature = "naga-ext")]
+        // `@early_depth_test(force)` (naga's syntax since naga 25) forces early depth tests and is
+        // `EarlyDepthTest(None)`; the bare `@early_depth_test` (older naga) means the same.
         "early_depth_test" => match args {
+            None => Ok(Attribute::EarlyDepthTest(None)),
             Some(args) => {
                 let mut it = args.into_iter();
                 match (it.next(), it.next()) {
-                    (Some(expr), None) => match ident(expr).and_then(|id| id.name().parse().ok()) {
-                        Some(c) => Ok(Attribute::EarlyDepthTest(Some(c))),
-                        _ => Err(E::Attribute(
+                    (Some(expr), None) => match ident(expr) {
+                        Some(id) if id.name().as_str() == "force" => Ok(Attribute::EarlyDepthTest(None)),
+                        Some(id) => match id.name().parse() {
+                            Ok(c) => Ok(Attribute::EarlyDepthTest(Some(c))),
+                            Err(_) => Err(E::Attribute(
+                                "early_depth_test",
+                                "the argument must be one of `force`, `greater_equal`, `less_equal`, `unchanged`",
+                            )),
+                        },
+                        None => Err(E::Attribute(
                             "early_depth_test",
-                            "the argument must be one of `greater_equal`, `less_equal`, `unchanged`",
+                            "the argument must be one of `force`, `greater_equal`, `less_equal`, `unchanged`",
                         )),
                     },
                     (None, None) => Ok(Attribute::EarlyDepthTest(None)),
@@ -365,10 +375,6 @@ pub(crate) fn parse_attribute(
                     )),
                 }
             }
-            _ => Err(E::Attribute(
-                "early_depth_test",
-                "expected 0 or 1 arguments",
-            )),
         },
         _ => Ok(Attribute::Custom(CustomAttribute {
             name,
@@ -468,5 +474,22 @@ mod tests {
             panic!("expected inner named component");
         };
         assert_eq!(inner.base.span(), Span::new(0..7));
+    }
+
+    #[cfg(feature = "naga-ext")]
+    #[test]
+    fn early_depth_test_force_parses_and_prints_as_naga_reads_it() {
+        use crate::syntax::TranslationUnit;
+        for source in [
+            "@early_depth_test(force) @fragment fn f() {}",
+            "@early_depth_test @fragment fn f() {}",
+        ] {
+            let unit = TranslationUnit::from_str(source).unwrap();
+            let printed = unit.to_string();
+            assert!(printed.contains("@early_depth_test(force)"), "{printed}");
+        }
+        let conservative = TranslationUnit::from_str("@early_depth_test(less_equal) @fragment fn f() {}").unwrap();
+        assert!(conservative.to_string().contains("@early_depth_test(less_equal)"));
+        assert!(TranslationUnit::from_str("@early_depth_test(sometimes) @fragment fn f() {}").is_err());
     }
 }

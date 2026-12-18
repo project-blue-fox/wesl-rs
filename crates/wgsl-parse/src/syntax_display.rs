@@ -356,7 +356,7 @@ impl Display for Attribute {
             #[cfg(feature = "naga-ext")]
             Attribute::IncomingPayload(p) => write!(f, "@incoming_payload({p})"),
             #[cfg(feature = "naga-ext")]
-            Attribute::EarlyDepthTest(None) => write!(f, "@early_depth_test"),
+            Attribute::EarlyDepthTest(None) => write!(f, "@early_depth_test(force)"),
             #[cfg(feature = "naga-ext")]
             Attribute::EarlyDepthTest(Some(e1)) => write!(f, "@early_depth_test({e1})"),
             Attribute::Custom(custom) => {
